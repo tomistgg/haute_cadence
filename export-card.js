@@ -74,7 +74,16 @@ async function exportInstagramResult(copy, options) {
   const context = canvas.getContext("2d");
   context.scale(pixelRatio, pixelRatio);
   context.globalCompositeOperation = "destination-over";
-  flags.forEach((flag, index) => drawCoverImage(context, flag, flagBounds[index]));
+  // Composite each SVG flag as one bitmap so its paths keep their original stacking order.
+  const flagCanvas = document.createElement("canvas");
+  const flagContext = flagCanvas.getContext("2d");
+  flags.forEach((flag, index) => {
+    const box = flagBounds[index];
+    flagCanvas.width = Math.ceil(box[2] * pixelRatio);
+    flagCanvas.height = Math.ceil(box[3] * pixelRatio);
+    drawCoverImage(flagContext, flag, [0, 0, flagCanvas.width, flagCanvas.height]);
+    context.drawImage(flagCanvas, ...box);
+  });
   context.drawImage(scoreboard, ...scoreboardBounds);
   context.save();
   context.beginPath();
