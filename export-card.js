@@ -38,6 +38,28 @@ function drawCoverImage(context, image, [x, y, width, height]) {
     sourceWidth, sourceHeight, x, y, width, height);
 }
 
+function measureInstagramScoreText(scoreboard, origin) {
+  const range = document.createRange();
+  const fields = scoreboard.querySelectorAll(
+    ".result-score-rank, .result-score-name > span, .result-score-sets > span, .result-score-sets sup"
+  );
+  return [...fields].flatMap(field => {
+    const textNodes = [...field.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    if (!textNodes.length) return [];
+    const style = getComputedStyle(field);
+    const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const fill = style.color;
+    const stroke = style.getPropertyValue("-webkit-text-stroke-color");
+    const strokeWidth = parseFloat(style.getPropertyValue("-webkit-text-stroke-width"));
+    field.style.visibility = "hidden";
+    return textNodes.map(node => {
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      return { text: node.textContent, x: rect.left - origin.left, y: rect.top - origin.top, font, fill, stroke, strokeWidth };
+    });
+  });
+}
+
 async function exportInstagramResult(copy, options) {
   const { width, height, pixelRatio } = options;
   const origin = copy.getBoundingClientRect();
@@ -49,6 +71,7 @@ async function exportInstagramResult(copy, options) {
   const portrait = portraitFrame.querySelector("img");
   const banner = copy.querySelector("#non-tour-round-art");
   const bannerImage = banner.querySelector("img");
+  const scoreboardLayout = copy.querySelector(".result-scoreboard");
   const scoreboard = copy.querySelector("#result-score-art");
   const flags = [...copy.querySelectorAll(".result-score-flag")];
   const background = new Image();
@@ -60,6 +83,8 @@ async function exportInstagramResult(copy, options) {
   const bannerBounds = bounds(banner);
   const bannerImageBounds = bounds(bannerImage);
   const scoreboardBounds = bounds(scoreboard);
+  const scoreboardScale = scoreboardLayout.getBoundingClientRect().width / scoreboardLayout.offsetWidth;
+  const scoreboardText = measureInstagramScoreText(scoreboardLayout, origin);
   const flagBounds = flags.map(bounds);
   const { backgroundColor, borderTopColor, borderTopWidth } = getComputedStyle(portraitFrame);
   const border = parseFloat(borderTopWidth);
@@ -97,6 +122,20 @@ async function exportInstagramResult(copy, options) {
   context.fillStyle = borderTopColor;
   context.fillRect(...frameBounds);
   drawCoverImage(context, background, [0, 0, width, height]);
+
+  // WebKit can drop CSS text strokes inside the SVG snapshot.
+  context.globalCompositeOperation = "source-over";
+  context.scale(scoreboardScale, scoreboardScale);
+  for (const { text, x, y, font, fill, stroke, strokeWidth } of scoreboardText) {
+    context.font = font;
+    const left = x / scoreboardScale;
+    const baseline = y / scoreboardScale + context.measureText(text).fontBoundingBoxAscent;
+    context.strokeStyle = stroke;
+    context.lineWidth = strokeWidth;
+    context.strokeText(text, left, baseline);
+    context.fillStyle = fill;
+    context.fillText(text, left, baseline);
+  }
   return canvas.toDataURL("image/png");
 }
 
