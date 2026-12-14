@@ -30,6 +30,67 @@ async function waitForCardImage(image) {
   if (image.getAttribute("src") && !image.hidden) await image.decode();
 }
 
+function drawCoverImage(context, image, [x, y, width, height]) {
+  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+  const sourceWidth = width / scale;
+  const sourceHeight = height / scale;
+  context.drawImage(image, (image.naturalWidth - sourceWidth) / 2, (image.naturalHeight - sourceHeight) / 2,
+    sourceWidth, sourceHeight, x, y, width, height);
+}
+
+async function exportInstagramResult(copy, options) {
+  const { width, height, pixelRatio } = options;
+  const origin = copy.getBoundingClientRect();
+  const bounds = node => {
+    const rect = node.getBoundingClientRect();
+    return [rect.left - origin.left, rect.top - origin.top, rect.width, rect.height];
+  };
+  const portraitFrame = copy.querySelector(".result-winner-portrait");
+  const portrait = portraitFrame.querySelector("img");
+  const banner = copy.querySelector("#non-tour-round-art");
+  const bannerImage = banner.querySelector("img");
+  const scoreboard = copy.querySelector("#result-score-art");
+  const flags = [...copy.querySelectorAll(".result-score-flag")];
+  const background = new Image();
+  background.src = getComputedStyle(copy).backgroundImage.match(/^url\("(.*)"\)$/)[1];
+  await Promise.all([background, bannerImage, scoreboard, ...flags, portrait].filter(Boolean).map(image => image.decode()));
+
+  const frameBounds = bounds(portraitFrame);
+  const portraitBounds = portrait && bounds(portrait);
+  const bannerBounds = bounds(banner);
+  const bannerImageBounds = bounds(bannerImage);
+  const scoreboardBounds = bounds(scoreboard);
+  const flagBounds = flags.map(bounds);
+  const { backgroundColor, borderTopColor, borderTopWidth } = getComputedStyle(portraitFrame);
+  const border = parseFloat(borderTopWidth);
+  const [x, y, frameWidth, frameHeight] = frameBounds;
+
+  // WebKit can skip images embedded in the SVG snapshot. Keep the text snapshot and draw the artwork directly.
+  copy.style.background = "transparent";
+  portraitFrame.style.backgroundColor = "transparent";
+  portraitFrame.style.borderColor = "transparent";
+  copy.querySelectorAll("img").forEach(image => image.remove());
+  const canvas = await htmlToImage.toCanvas(copy, options);
+  const context = canvas.getContext("2d");
+  context.scale(pixelRatio, pixelRatio);
+  context.globalCompositeOperation = "destination-over";
+  flags.forEach((flag, index) => drawCoverImage(context, flag, flagBounds[index]));
+  context.drawImage(scoreboard, ...scoreboardBounds);
+  context.save();
+  context.beginPath();
+  context.rect(...bannerBounds);
+  context.clip();
+  context.drawImage(bannerImage, ...bannerImageBounds);
+  context.restore();
+  if (portrait) drawCoverImage(context, portrait, portraitBounds);
+  context.fillStyle = backgroundColor;
+  context.fillRect(x + border, y + border, frameWidth - 2 * border, frameHeight - 2 * border);
+  context.fillStyle = borderTopColor;
+  context.fillRect(...frameBounds);
+  drawCoverImage(context, background, [0, 0, width, height]);
+  return canvas.toDataURL("image/png");
+}
+
 async function renderCardExport() {
   if (card.hidden || exportRunning) return;
   exportRunning = true;
@@ -47,6 +108,7 @@ async function renderCardExport() {
       .map(waitForCardImage));
     const width = cardDesign.offsetWidth;
     const height = cardDesign.offsetHeight;
+    const type = card.dataset.type;
     copy = card.cloneNode(true);
     copy.removeAttribute("id");
     copy.classList.add("card-export-copy");
@@ -70,16 +132,19 @@ async function renderCardExport() {
       input.replaceWith(text);
     });
     document.body.append(copy);
-    if (!exportFontCSS || exportFontType !== card.dataset.type) {
+    if (!exportFontCSS || exportFontType !== type) {
       exportFontCSS = (await htmlToImage.getFontEmbedCSS(copy))
         .replace(/font-display:\s*swap/g, "font-display: block");
-      exportFontType = card.dataset.type;
+      exportFontType = type;
     }
-    const png = await htmlToImage.toPng(copy, {
+    const options = {
       width, height, canvasWidth: width, canvasHeight: height, pixelRatio: 2,
       fontEmbedCSS: exportFontCSS,
       style: { position: "relative", inset: "0 auto auto 0", insetInline: "0 auto", insetBlock: "0 auto" }
-    });
+    };
+    const png = type === "instagram-result"
+      ? await exportInstagramResult(copy, options)
+      : await htmlToImage.toPng(copy, options);
     if (version === exportVersion) {
       cardSaveImage.src = png;
       await cardSaveImage.decode();
