@@ -136,6 +136,20 @@ async function main() {
   await context.refreshResults();
   assert.equal(context.selectedResultMatch(), instagramDraft, "new saved matches must not replace the selected manual draft");
   assert.equal(instagramDraft.sets[0].winner, 7);
+  context.cardType.value = "tour-result";
+  const cup = {
+    id: "2084:2027:UC-RR-CRO-KAZ", completed_at: new Date(Date.now() - 3600000).toISOString(),
+    round: "PHASE DE GROUPES", round_heading: "PHASE DE GROUPES", round_art: "premier",
+    tournament: { id: "2084", name: "United Cup", category: "WTA 500" },
+    winner: { id: "317683", name: "Yulia Putintseva" }, loser: { id: "318516", name: "Donna Vekic" },
+    sets: [{ winner: 7, loser: 5 }, { winner: 6, loser: 3 }],
+  };
+  requestImplementation = async () => ({ ...payload, matches: [cup] });
+  await elements.get("refresh-results").listeners.click();
+  assert.deepEqual(requestedFeed, { feed: "results", force: true });
+  assert.equal(context.selectedResultMatch(), cup);
+  assert.equal(context.resultRoundHeading(cup), "MATCHS DE POULE");
+  assert.equal(context.resultRoundHeading({ ...cup, round: "Final", round_art: "finale", round_heading: "" }), "");
   console.log("Shared saved-feed refresh, progress, unchanged cards, expiry, manual drafts, and error recovery passed.");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
