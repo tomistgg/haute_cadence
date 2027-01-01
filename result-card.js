@@ -219,7 +219,9 @@ function setTourArtwork(id, artwork, height, directory = "assets/wtatour_result"
 }
 
 function resultRoundHeading(match) {
-  return ["Finals", "WTA Finals"].includes(match.tournament?.category) && !["demifinale", "finale"].includes(match.round_art)
+  const groupStage = match.round_heading === "PHASE DE GROUPES"
+    || (["Finals", "WTA Finals"].includes(match.tournament?.category) && !["demifinale", "finale"].includes(match.round_art));
+  return groupStage
     ? "MATCHS DE POULE" : match.round_heading;
 }
 
